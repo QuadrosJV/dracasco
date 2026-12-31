@@ -550,8 +550,9 @@ const Art = (()=>{
   const mix=(a,b,t)=>{const h=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),x=h(a),y=h(b);return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('')};
   const rnd=seed=>()=>{seed=(seed*16807+11)%2147483647;return seed/2147483647};
   const make=(w,h,k,fn)=>{const c=document.createElement('canvas');c.width=w*k;c.height=h*k;const g=c.getContext('2d');g.scale(k,k);g.lineJoin=g.lineCap='round';fn(g);return c};
-  // guarda só os desenhos mais recentes: com 2.000 espécies, tudo junto estouraria a memória do celular
-  const memo=(key,fn)=>{let v=cache.get(key);if(v)cache.delete(key);else v=fn();cache.set(key,v);if(cache.size>200)cache.delete(cache.keys().next().value);return v};
+  // guarda só os desenhos mais recentes, até 26 milhões de pixels: com 2.000 espécies, tudo junto estouraria a memória do celular
+  let peso=0;const area=v=>v.width*v.height;
+  const memo=(key,fn)=>{let v=cache.get(key);if(v)cache.delete(key);else{v=fn();peso+=area(v)}cache.set(key,v);while(peso>26e6&&cache.size>1){const k=cache.keys().next().value,o=cache.get(k);cache.delete(k);peso-=area(o)}return v};
   const ell=(x,y,a,b,r=0)=>{const p=new Path2D();p.ellipse(x,y,a,b,r,0,7);return p};
   // tira curva que afina: serve para cauda, pescoço, chifre e pata
   const taper=(p0,c,p1,w0,w1)=>{const L=[],R=[],n=14;for(let i=0;i<=n;i++){const t=i/n,u=1-t,x=u*u*p0[0]+2*u*t*c[0]+t*t*p1[0],y=u*u*p0[1]+2*u*t*c[1]+t*t*p1[1];
@@ -559,6 +560,7 @@ const Art = (()=>{
     const p=new Path2D();[...L,...R].reverse().forEach((q,i)=>i?p.lineTo(...q):p.moveTo(...q));p.closePath();if(w0>5)p.addPath(ell(p0[0],p0[1],w0/2,w0/2));return p};
   const at=(p,x,y,s=1,r=0,sy=s)=>{const o=new Path2D();o.addPath(p,new DOMMatrix().translate(x,y).rotate(r).scale(s,sy));return o};
   const icon=el=>new Path2D(NE[el].p);
+  const pronto=(id,st,px)=>cache.has('d'+id+'_'+st+'_'+px);
   function draco(id,st=2,px=2){return memo('d'+id+'_'+st+'_'+px,()=>make(190,190,px,g=>DracoArt(g,id,st,px)))}
 
   function egg(id,px=2){return memo('e'+id+px,()=>make(80,100,px,g=>{const s=SP[id],K=s.cos,A=K?{c:K.p[0],d:mix(K.p[0],'#120a34',.6),l:K.p[4]}:EL[s.els[0]],B=K?{c:K.p[1],l:K.p[4]}:EL[s.els[1]||s.els[0]],e=s.els[1]||s.els[0];
@@ -578,7 +580,7 @@ const Art = (()=>{
       if(arg==='sino'){o('M-26 6L-22-62-14-62-16 6z','#a8715a');o('M26 6L22-62 14-62 16 6z','#a8715a');o('M-30-62L30-62 24-72-24-72z','#ef6a5a');o('M0-60C14-60 18-44 20-24L-20-24C-18-44-14-60 0-60z','#f7c9b0');g.strokeStyle='#c98470';g.lineWidth=2;[-9,0,9].forEach(x=>{g.beginPath();g.moveTo(x*.3,-58);g.lineTo(x,-26);g.stroke()});o(ell(0,-20,5,5),'#ffcf4a')}
       if(arg==='prisma'){o(ell(0,2,24,10),'#7a4a8a');o('M0-88L20-52 10-6-10-6-20-52z','#c9a6f2');g.fillStyle='#f4e6ff';g.fill(new Path2D('M0-88L-20-52-4-52z'));g.fillStyle='#e874a8';g.fill(new Path2D('M4-52L20-52 10-6 2-6z'))}
     }}))}
-  return {draco,egg,bld,mix,rnd,ell,at,icon,taper,cache};
+  return {draco,pronto,egg,bld,mix,rnd,ell,at,icon,taper,cache};
 })();
 
 </script><script>
@@ -827,20 +829,6 @@ const Game={
     if(nest)this.settle(nest);
     const d=sell?null:{id:S.uid++,sp:egg.sp,lv:1,nest:nest?nest.id:0};if(d)S.dr.push(d);else this.give({g:this.sell(egg.sp)});
     if(isNew&&d){S.seen[egg.sp]=1;if(!OWN)S.gems+=1+SP[egg.sp].r;if(SP[egg.sp].r>=4)this.count('legend')}if(d&&SP[egg.sp].r===7)this.count('cosmic');this.addXp(20+SP[egg.sp].r*30);this.count('hatch');if(d&&S.team.length<3)S.team.push(d.id);return {d,isNew}},
-  // treino automático do dono: uma luta a cada 10 s, contadas pelo relógio, então vale também com o jogo fechado
-  TREINO:10000, tneed(lv){return 3+Math.floor(lv*1.5)},
-  // no nível máximo, o draco cruza sozinho: o gêmeo leva este número de lutas para ficar pronto, e os dois se fundem
-  twinN(d){return 30+SP[d.sp].r*6}, topo(d){return d.lv>=this.cap(d)},
-  autoOn(){if(OWN&&!S.auto)S.auto={from:now(),at:now(),n:0,w:0,l0:S.lvl,dl:0}},
-  train(){const a=S.auto;if(!a||!OWN)return null;if(a.at>now())a.at=now();
-    const n=Math.min(500000,Math.floor((now()-a.at)/this.TREINO));if(n<1)return null;a.at=n<500000?a.at+n*this.TREINO:now();
-    this.settleAll();const ev=this.onEvent,r={n,w:0,l0:S.lvl,l1:0,dl:0,fu:0,evo:[],fus:[]};this.onEvent=()=>{};
-    try{let full=false;for(let i=0;i<n;i++){const win=Math.random()<.85;if(win){r.w++;S.food+=5+S.lvl}this.addXp((40+6*S.lvl)*(win?1:.3));if(full)continue;let wait=false;const ready=[];
-      const t=[];for(const d of S.dr){if(this.topo(d)){if((d.st||0)<5&&S.dr.length>1){wait=true;d.tw=(d.tw>0?d.tw:this.twinN(d))-1;if(d.tw<1)ready.push(d)}continue}let j=t.length;while(j>0&&(d.lv-t[j-1].lv||(d.tx||0)-(t[j-1].tx||0))<0)j--;if(j<3){t.splice(j,0,d);if(t.length>3)t.pop()}}
-      for(const d of ready){delete d.tw;d.st=(d.st||0)+1;d.tx=0;r.fu++;if(!r.fus.includes(d.id))r.fus.push(d.id);this.addXp(60);this.count('fuse')}
-      if(!t.length&&!wait)full=true;for(const d of t){d.tx=(d.tx||0)+(win?3:1);while(d.lv<this.cap(d)&&d.tx>=this.tneed(d.lv)){d.tx-=this.tneed(d.lv);const s=this.stage(d.lv);d.lv++;r.dl++;if(this.stage(d.lv)>s&&!r.evo.includes(d.id))r.evo.push(d.id)}}}
-    }finally{this.onEvent=ev}
-    r.l1=S.lvl;a.n+=n;a.w+=r.w;a.dl+=r.dl;a.fu=(a.fu||0)+r.fu;return r},
   feed(d){if(d.lv>=this.cap(d)||!this.pay({f:this.feedCost(d)}))return false;const c=this.cellOf(d.nest);if(c)this.settle(c);const a=this.stage(d.lv);d.lv++;this.addXp(2+d.lv);this.count('feed');return this.stage(d.lv)>a?'evo':'ok'},
   sellDr(d){if(S.dr.length<2||this.busy(d)||this.mating(d))return false;const c=this.cellOf(d.nest);if(c)this.settle(c);S.dr=S.dr.filter(x=>x!==d);S.team=S.team.filter(i=>i!==d.id);this.give({g:this.sell(d.sp,d.lv)});return true},
   moveDr(d,c){const o=this.cellOf(d.nest);if(o)this.settle(o);if(c)this.settle(c);d.nest=c?c.id:0},
@@ -881,6 +869,67 @@ const Game={
     const maxr=Math.min(5,Math.floor(i/9)),pool=SP.filter(s=>s.r<=maxr&&s.els.some(e=>R.els.includes(e))),n=boss?(i<8?2:3):Math.min(3,1+Math.floor((i+2)/5));
     const T=Array.from({length:n},()=>({sp:pool[Math.floor(r()*pool.length)].id,lv,st:Math.max(0,Math.floor((i-46)/10))}));if(i<3)T[0].sp=[0,0,2][i];if(boss)T[n-1]={sp:R.boss,lv:lv+1,st:T[n-1].st};return {i,R,j,boss,lv,T,p:{g:Math.round(90*Math.pow(1.13,Math.min(i,47))*Math.pow(1.04,Math.max(0,i-47))),f:Math.round(18*Math.pow(1.1,Math.min(i,47))*Math.pow(1.04,Math.max(0,i-47))),xp:20+i*6}}}
 };
+
+</script><script>
+// Treino automático do dono: luta, funde, completa o álbum e melhora a ilha.
+// Tudo é contado em lutas de 10 s pelo relógio, então vale também com o jogo fechado.
+{const BIT=Object.fromEntries(ELS.map((e,i)=>[e,1<<i])),MASK=SP.map(s=>s.els.reduce((m,e)=>m|BIT[e],0)),
+  FILA=RAR.map((_,r)=>SP.filter(s=>s.r===r).map(s=>s.id)),MIN=[4,4,4,4,10,18,28,35];
+Object.assign(Game,{
+  TREINO:10000,OBRA:30,
+  tneed(lv){return 3+Math.floor(lv*1.5)}, topo(d){return d.lv>=this.cap(d)},
+  // no nível máximo, o draco cruza sozinho: o gêmeo leva este número de lutas, e os dois se fundem
+  twinN(d){return 30+SP[d.sp].r*6}, novoN(sp){return 12+SP[sp].r*6},
+  opt(k){return S.autoOpt?.[k]!==false},
+  // ovo de espécie básica ainda não conta: sem o draco nascido, faltaria o elemento dele nos cruzamentos
+  tenho(){return new Set([...S.dr,...[...S.eggs,...Object.values(S.breeds)].filter(e=>SP[e.sp].r)].map(d=>d.sp))},
+  autoOn(){if(OWN&&!S.auto)S.auto={from:now(),at:now(),n:0,w:0,l0:S.lvl,dl:0,fu:0,nv:0,ob:0}},
+  // próxima espécie que falta e o par que pode gerá-la, das mais comuns às mais raras; as 12 básicas podem vir de ovo comprado
+  alvo(have){const G=new Map(); // os dois mais fortes de cada combinação de elementos
+    for(const d of S.dr){const m=MASK[d.sp],x=G.get(m);if(!x)G.set(m,[d]);else if(d.lv>x[0].lv){x[1]=x[0];x[0]=d}else if(!x[1]||d.lv>x[1].lv)x[1]=d}
+    for(let r=0;r<FILA.length;r++){const L=FILA[r],o=Math.floor(Math.random()*L.length);
+      for(let i=0;i<L.length;i++){const sp=L[(i+o)%L.length];if(have.has(sp))continue;const p=this.par(sp,G);if(p)return {sp,a:p[0].id,b:p[1].id,t:this.novoN(sp)};if(!r)return {sp,a:0,b:0,t:this.novoN(sp)}}}
+    return null},
+  par(sp,G){const T=MASK[sp],r=SP[sp].r,B=new Map();
+    for(const [f,ds] of G){const m=f&T;if(!m)continue;let x=B.get(m);if(!x)B.set(m,x=[]);for(const d of ds)if(d&&d.lv>=MIN[r]){if(!x[0]||d.lv>x[0].lv){x[1]=x[0];x[0]=d}else if(!x[1]||d.lv>x[1].lv)x[1]=d}}
+    for(const [m,x] of B)for(const [n,y] of B){if((m|n)!==T||!x[0])continue;const a=x[0],b=y[0]===a?y[1]:y[0];if(b&&(r!==3||a.lv+b.lv>=14))return [a,b]}
+    return null},
+  // ovos prontos da Fonte e da chocadeira nascem sozinhos
+  choca(r){Object.keys(S.breeds).forEach(id=>this.takeEgg(id));for(const e of S.eggs.filter(e=>now()>=e.end)){const x=this.hatch(e,this.nestsFor(e.sp)[0]||null,false);if(x&&x.isNew)r.nv.push(e.sp)}},
+  nasce(sp,r,have){const s=SP[sp],c=this.nestsFor(sp)[0];if(c)this.settle(c);S.dr.push({id:S.uid++,sp,lv:1,nest:c?c.id:0});S.seen[sp]=1;have.add(sp);r.nv.push(sp);
+    this.addXp(20+s.r*30);this.count('breed');this.count('hatch');if(s.r>=4)this.count('legend');if(s.r===7)this.count('cosmic')},
+  // ilha: uma obra por vez; nunca move nem remove o que já existe e deixa uma placa livre para o jogador
+  enche(c){if(c.t!=='nest')return;this.settle(c);let v=NESTSLOT[c.lv-1]-this.inNest(c.id).length;if(v<1)return;
+    for(const d of S.dr.filter(d=>!d.nest&&(c.el==='real'?SP[d.sp].r>=4:SP[d.sp].els.includes(c.el))).sort((a,b)=>this.gps(b)-this.gps(a)).slice(0,v))d.nest=c.id},
+  obra(){const V=Object.values(S.cells),free=this.free(),n=t=>V.filter(c=>c.t===t).length,perto=(k,t)=>neigh(k).filter(x=>S.cells[x]?.t===t).length;
+    const sobe=()=>{const c=V.filter(c=>this.upcost(c)).sort((a,b)=>a.lv-b.lv||a.id-b.id)[0];if(!c||!this.upgrade(c))return null;this.enche(c);return (c.t==='nest'?'Ninho de '+NE[c.el].n:BLD[c.t].n)+' no nível '+c.lv};
+    const faz=(t,arg,nome)=>{const k=[...free].sort((a,b)=>t==='deco'?perto(b,'nest')-perto(a,'nest')||ring(a)-ring(b):ring(a)-ring(b))[0],c=this.build(k,t,arg);if(!c)return null;this.enche(c);return 'Construído: '+nome};
+    const cria=()=>{if(free.length<2)return null;
+      if(!n('fonte')&&S.lvl>=BLD.fonte.lvl){const x=faz('fonte',0,BLD.fonte.n);if(x)return x}
+      for(const e of Object.keys(NE))if(S.lvl>=NE[e].lvl&&!V.some(c=>c.t==='nest'&&c.el===e)){const x=faz('nest',e,'Ninho de '+NE[e].n);if(x)return x}
+      if(n('farm')<3&&this.limit('farm')){const x=faz('farm',0,BLD.farm.n);if(x)return x}
+      if(this.limit('fonte')&&S.lvl>=BLD.fonte.lvl){const x=faz('fonte',0,BLD.fonte.n);if(x)return x}
+      if(n('deco')*3<n('nest')){const D=Object.keys(DECO).filter(d=>S.lvl>=DECO[d].lvl).sort((a,b)=>V.filter(c=>c.k===a).length-V.filter(c=>c.k===b).length)[0];if(D){const x=faz('deco',D,DECO[D].n);if(x)return x}}
+      const q={};S.dr.forEach(d=>{if(!d.nest)SP[d.sp].els.forEach(e=>q[e]=(q[e]||0)+1)});const e=Object.keys(q).filter(e=>S.lvl>=NE[e].lvl).sort((a,b)=>q[b]-q[a])[0];
+      return e?faz('nest',e,'Ninho de '+NE[e].n):null};
+    const abre=()=>{if(free.length>2)return null;const k=PLATES.filter(k=>this.plateOk(k)&&S.lvl>=this.plateLvl(k)).sort((a,b)=>ring(a)-ring(b)||neigh(b).filter(x=>S.open.includes(x)).length-neigh(a).filter(x=>S.open.includes(x)).length)[0];return k&&this.openPlate(k)?'Placa nova aberta':null};
+    const a=S.auto;a.oi=(a.oi||0)+1;for(const f of a.oi%2?[cria,abre,sobe]:[sobe,cria,abre]){const x=f();if(x)return x}return null},
+  train(){const a=S.auto;if(!a||!OWN)return null;if(a.at>now())a.at=now();
+    const N=Math.min(3e6,Math.floor((now()-a.at)/this.TREINO));if(N<1)return null;a.at=N<3e6?a.at+N*this.TREINO:now();
+    this.settleAll();const ev=this.onEvent,K=Math.ceil(N/15000),have=this.tenho(),r={n:N,w:0,l0:S.lvl,l1:0,dl:0,fu:0,evo:[],fus:[],nv:[],ob:[]};this.onEvent=()=>{};
+    try{if(this.opt('alb')){this.choca(r);if(N>1)this.choca(r)}for(let left=N;left>0;){const k=Math.min(K,left);left-=k; // ausência muito longa anda em passos maiores
+        const w=k===1?+(Math.random()<.85):Math.round(k*(.82+Math.random()*.06));r.w+=w;S.food+=w*(5+S.lvl);this.addXp((40+6*S.lvl)*(w+.3*(k-w)));
+        // todos se revezam: a cada 10 dracos, um trio lutando
+        let m=0;for(const d of S.dr)if(!this.topo(d))m++;const ganho=(3*w+k-w)*Math.min(1,3/Math.min(10,m||1));
+        for(const d of S.dr){if(this.topo(d)){if((d.st||0)<5&&S.dr.length>1){d.tw=(d.tw>0?d.tw:this.twinN(d))-k;if(d.tw<1){delete d.tw;d.st=(d.st||0)+1;d.tx=0;r.fu++;if(r.fus.length<9&&!r.fus.includes(d.id))r.fus.push(d.id);this.addXp(60);this.count('fuse')}}continue}
+          let x=(d.tx||0)+ganho;while(!this.topo(d)&&x>=this.tneed(d.lv)){x-=this.tneed(d.lv);const s=this.stage(d.lv);d.lv++;r.dl++;if(this.stage(d.lv)>s&&r.evo.length<9&&!r.evo.includes(d.id))r.evo.push(d.id)}d.tx=Math.round(x*100)/100}
+        if(this.opt('alb')&&have.size<SP.length){let t=k;while(t>0){if(!a.al){if(a.aw>0){const u=Math.min(t,a.aw);a.aw-=u;t-=u;continue}a.al=this.alvo(have);if(!a.al){a.aw=60;continue}}
+            const u=Math.min(t,a.al.t);a.al.t-=u;t-=u;if(a.al.t<1){if(!have.has(a.al.sp))this.nasce(a.al.sp,r,have);a.al=null}}
+          if(!a.al&&!(a.aw>0)&&have.size<SP.length)a.al=this.alvo(have)}
+        if(this.opt('ilha')&&!a.fim){a.ow=(a.ow>0?a.ow:this.OBRA)-k;let g=0;while(a.ow<=0&&g++<60){const x=this.obra();if(x)r.ob.push(x);a.ow+=this.OBRA;if(!x){a.ow=this.OBRA;break}}}
+    }}finally{this.onEvent=ev}
+    r.l1=S.lvl;a.n+=N;a.w+=r.w;a.dl+=r.dl;a.fu=(a.fu||0)+r.fu;a.nv=(a.nv||0)+r.nv.length;a.ob=(a.ob||0)+r.ob.length;return r}
+})}
 
 </script><script>
 // O terreno do casco: biomas, bosques, rio e borda. É pintado uma vez e só refeito quando uma placa abre.
@@ -958,7 +1007,9 @@ const Land=(()=>{
 const Store={db:null,uid:null,user:null,ok:false,busy:false,dirty:false,key:'dracasco1',err:false,
   // lembra a última conta usada, para achar o progresso certo mesmo sem conexão
   local(){try{if(this.key==='dracasco1')this.key=localStorage.getItem('dracasco_conta')||this.key;return JSON.parse(localStorage.getItem(this.key))}catch{return null}},
-  save(){S.ts=now();try{localStorage.setItem(this.key,JSON.stringify(S))}catch{}this.dirty=true;clearTimeout(this.t);this.t=setTimeout(()=>this.push(),1200)},
+  save(lento){S.ts=now();try{localStorage.setItem(this.key,JSON.stringify(S))}catch{}this.dirty=true;
+    // o treino salva a cada luta: no aparelho sempre, na nuvem só de vez em quando
+    if(lento){this.lt=this.lt||setTimeout(()=>{this.lt=0;this.push()},45000);return}clearTimeout(this.t);this.t=setTimeout(()=>this.push(),1200)},
   ref(){return this.db.doc('data/users/'+this.uid+'/save')},
   parse(s){try{return s.exists?JSON.parse(s.data().json):null}catch{return null}},
   async push(){if(!this.ok||this.busy||!this.dirty)return;this.busy=true;this.dirty=false;try{await this.ref().set({json:JSON.stringify(S),ts:S.ts});this.err=false;this.at=now()}catch{this.err=true;this.dirty=true}this.busy=false;if(this.dirty)this.t=setTimeout(()=>this.push(),this.err?8000:1200)},
@@ -1036,15 +1087,17 @@ const World=(()=>{
     const [fx,fy]=Land.river.P.at(-1);for(let i=0;i<5;i++){const u=(t*.7+i/5)%1;g.globalAlpha=.6*(1-u);g.fillStyle='#f2ffff';g.fill(Art.ell(fx-14+i*7,fy-6+u*34,7+u*9,4+u*5))}g.globalAlpha=1}
   function fly(t){if(still)return;for(let i=0;i<7;i++){const x=Math.sin(t*.13+i*2.1)*560+Math.sin(t*.9+i)*30,y=Math.cos(t*.11+i*1.7)*400+Math.cos(t*1.3+i)*22,w=Math.abs(Math.sin(t*9+i))*7+1;g.fillStyle='rgba(20,30,40,.18)';g.fill(Art.ell(x+4,y+30,5,2));g.fillStyle=['#ffd84a','#ff8fb0','#fff6e4','#8fd8e8'][i%4];g.fill(Art.ell(x-w*.6,y,w,6,.5));g.fill(Art.ell(x+w*.6,y,w,6,-.5));g.fillStyle='#4a2140';g.fill(Art.ell(x,y,1.500,5))}
     g.strokeStyle='#fff6e4';g.lineWidth=5;for(let i=0;i<5;i++){const x=((t*46+i*62)%3000)-1500,y=-540+Math.abs(i-2)*44+x*.12,f=Math.sin(t*7+i)*9;g.beginPath();g.moveTo(x-20,y-f);g.quadraticCurveTo(x-8,y-5,x,y);g.quadraticCurveTo(x+8,y-5,x+20,y-f);g.stroke()}}
+  // dracos do mapa são pintados aos poucos, até 12 ms por quadro, para não travar ao abrir uma ilha cheia
+  let gasto=0;const doMapa=(id,st)=>{if(Art.pronto(id,st,1))return Art.draco(id,st,1);if(gasto>12)return null;const t=performance.now(),d=Art.draco(id,st,1);gasto+=performance.now()-t;return d};
   function thing(k,t){const c=S.cells[k];if(!c)return;const [x,y]=HX[k].p,im=Art.bld(c.t,c.el||c.k||'',c.lv);if(mode?.from===k)g.globalAlpha=.5;g.drawImage(im,x-85,y-116,170,170);
-    if(c.t==='nest'){const L=Game.inNest(c.id).filter(d=>!Game.busy(d)).slice(0,3);L.forEach((d,i)=>{const s=[42,49,56][Game.stage(d.lv)]*(L.length>1?.86:1.08),px=x+(L.length===1?0:L.length===2?[-25,25][i]:[-34,34,0][i])+(still?0:Math.sin(t*.5+d.id)*5),py=y+(L.length===1?17:i===2?25:13),hop=still?0:Math.abs(Math.sin(t*2.1+d.id*1.7))*3.2,sq=still?1:1+Math.sin(t*4.2+d.id*3.4)*.018;g.save();g.translate(px,py-hop);if((d.id+Math.floor(t/7))%2)g.scale(-1,1);g.scale(1,sq);g.drawImage(Art.draco(d.sp,Game.stage(d.lv),1.5),-s*1.05,-s*1.85,s*2,s*2);g.restore()});
+    if(c.t==='nest'){const L=Game.inNest(c.id).filter(d=>!Game.busy(d)).slice(0,3);L.forEach((d,i)=>{const s=[42,49,56][Game.stage(d.lv)]*(L.length>1?.86:1.08),px=x+(L.length===1?0:L.length===2?[-25,25][i]:[-34,34,0][i])+(still?0:Math.sin(t*.5+d.id)*5),py=y+(L.length===1?17:i===2?25:13),hop=still?0:Math.abs(Math.sin(t*2.1+d.id*1.7))*3.2,sq=still?1:1+Math.sin(t*4.2+d.id*3.4)*.018;g.save();g.translate(px,py-hop);if((d.id+Math.floor(t/7))%2)g.scale(-1,1);g.scale(1,sq);const D=doMapa(d.sp,Game.stage(d.lv));if(D)g.drawImage(D,-s*1.05,-s*1.85,s*2,s*2);g.restore()});
       const st=Game.stored(c),cap=NESTCAP[c.lv-1];if(!mode&&st>=Math.min(20,cap*.1))bubble(x+44,y-62,t,coin)}
     if(c.t==='farm'){if(c.end){const f=clamp((now()-c.start)/(c.end-c.start),0,1),col=['#ffd84a','#c77a3c','#ea4f8b','#64b84a','#f08a2e','#ff7a3c','#fff08a','#7c5bb0'][c.crop];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const X=x+(a-b)*19,Y=y+(a+b)*10-2,h=5+f*15;g.strokeStyle='#3f7d3a';g.lineWidth=3;g.beginPath();g.moveTo(X,Y);g.lineTo(X,Y-h);g.stroke();g.fillStyle='#5da54a';g.fill(Art.ell(X-5,Y-h*.5,5*f+2,3,.5));g.fill(Art.ell(X+5,Y-h*.6,5*f+2,3,-.5));if(f>.6){g.fillStyle='#3a1a38';g.fill(Art.ell(X,Y-h-2,8.6*f,8.2*f));g.fillStyle=col;g.fill(Art.ell(X,Y-h-2,7*f,6.6*f))}}
         if(f>=1)bubble(x+42,y-50,t,(a,b)=>{g.fillStyle='#ea4f8b';g.fill(Art.ell(a,b+2,11,10));g.fillStyle='#5da54a';g.fill(Art.ell(a+4,b-10,7,3,-.5))});else label(x,y+38,dur(c.end-now()))}else if(!mode)label(x,y+38,'plantar')}
     if(c.t==='hatch'){S.eggs.slice(0,3).forEach((e,i)=>{const n=Math.min(3,S.eggs.length),r=now()>=e.end,w=r&&!still?Math.sin(t*14)*.09:0;g.save();g.translate(x+(i-(n-1)/2)*30,y+4);g.rotate(w);g.drawImage(Art.egg(e.sp),-20,-46,40,50);g.restore()});const e=S.eggs.find(e=>now()>=e.end);if(e)label(x,y+38,'chocou!','#4a2140','#ffcf4a')}
     const br=S.breeds[c.id];if(c.t==='fonte'&&br){const r=now()>=br.end;if(r)g.drawImage(Art.egg(br.sp),x-20,y-46,40,50);else for(let i=0;i<4;i++){const f=(t*.4+i/4)%1;g.globalAlpha=1-f;g.fillStyle='#ff5a6e';g.save();g.translate(x-18+i*12,y-12-f*50);g.scale(.55,.55);g.fill(new Path2D('M0 12C-16 0-20-14-10-20C-4-23 0-18 0-14C0-18 4-23 10-20C20-14 16 0 0 12z'));g.restore();g.globalAlpha=1}label(x,y+38,r?'ovo pronto!':dur(br.end-now()),r?'#4a2140':'#fff6e4',r?'#ffcf4a':'#4a2140')}
     g.globalAlpha=1}
-  function draw(ms){requestAnimationFrame(draw);if(ms-last<32||document.hidden||document.body.classList.contains('fight'))return;last=ms;const t=still?1:ms/1000;
+  function draw(ms){requestAnimationFrame(draw);if(ms-last<32||document.hidden||document.body.classList.contains('fight'))return;last=ms;gasto=0;const t=still?1:ms/1000;
     g.setTransform(D,0,0,D,0,0);const s=g.createLinearGradient(0,0,0,H);s.addColorStop(0,'#ffcf96');s.addColorStop(.5,'#f79a7e');s.addColorStop(1,'#c9587c');g.fillStyle=s;g.fillRect(0,0,W,H);
     const drift=far=>clouds.forEach(c=>{if(c.far!==far)return;const y=((c.y+t*c.v)%1)*(H+260)-180,w=300*c.s*(far?1:1.2),x=W/2+c.x*(far?W*.65:Math.max(W*.8,900*cam.z))-cam.x*(far?.15:.5)*cam.z;g.drawImage(CL[far?0:1],x-w/2,y,w,w/2)});drift(true);
     if(!S)return;g.save();g.translate(W/2,H/2);g.scale(cam.z,cam.z);g.translate(-cam.x,-cam.y+Math.sin(t*.7)*5);g.save();g.scale(TS,TS);turtle(t);g.restore();BABY.forEach((b,i)=>baby(b,i,t));g.drawImage(land(),-Land.W/2,-Land.H/2,Land.W,Land.H);life(t);const vw=W/2/cam.z+110,vh=H/2/cam.z+130,vis=order.filter(k=>{const p=HX[k].p;return Math.abs(p[0]-cam.x)<vw&&Math.abs(p[1]-cam.y)<vh});vis.forEach(k=>cell(k,t));vis.forEach(k=>thing(k,t));fly(t);
@@ -1122,8 +1175,11 @@ const UI=(()=>{const $=i=>document.getElementById(i),sh=$('sheet'),body=$('sbody
     fase(i){const x=Game.stage_(+i),f=!S.stages[i];return ['Fase '+(+i+1)+(x.boss?': chefe':''),`<p class="hint">${x.R.n}, dracos de nível ${x.lv}</p><div class="grid c3">${x.T.map(t=>`<div class="card" style="--c:${EL[SP[t.sp].els[0]].l}">${dr(t.sp,Game.stage(t.lv))}<b>${SP[t.sp].n}</b><span>nível ${t.lv}</span><span class="els">${SP[t.sp].els.map(elIc).join('')}</span></div>`).join('')}</div>${mine()}<div class="row mid">Prêmio ${prize({...x.p,gem:f?(x.boss?5:1):0})}</div>${btn('fight:'+i,'Lutar','red wide')}${wheel()}`]},
     time(){return ['Meu time',tabs('time',WAR)+mine()+`<p class="hint">Toque para pôr ou tirar. O primeiro começa lutando.</p>${chips()}<div class="grid c3">${some(S.dr.filter(byEl).sort((a,b)=>b.lv-a.lv),d=>card(d,'team:'+d.id,S.team.includes(d.id)?`<em>${S.team.indexOf(d.id)+1}º</em>`:''))}</div>`+wheel()]},
     arena(){const t=Game.tix(),k=Game.tier(),nx=TIERS[k+1];if(!rivals.length)mkRivals();return ['Arena',tabs('arena',WAR)+`<div class="tier"><b>${TIERS[k][0]}</b><span>${S.tro} troféus${nx?`, faltam ${nx[1]-S.tro} para ${nx[0]}`:''}</span></div><p class="hint">Lutas disponíveis: ${OWN?'livres':t+' de 5'+(t<5?', uma nova a cada 20 min':'')}</p><div class="list">${rivals.map((r,i)=>`<div class="li"><div><b>${esc(r.name)}</b><small>${r.tro} troféus${r.real?' · jogador':''}</small></div><span class="mini3">${r.team.map(d=>dr(d.sp,Game.stage(d.lv))).join('')}</span>${btn('duel:'+i,'Lutar','red',t<1)}</div>`).join('')}</div>${btn('newriv','Trocar rivais')}<h3>Ranking</h3><div id="rank" class="list">${rankHtml()}</div>`]},
-    treino(){const a=S.auto;return ['Treino automático',tabs('treino',WAR)+(a?`<div class="tier"><b>Treinando há ${dur(now()-a.from)}</b><span>${fmt(a.n)} lutas, ${fmt(a.w)} vitórias</span></div><dl class="stat"><div><dt>Conta</dt><dd>${a.l0} → ${S.lvl}</dd></div><div><dt>Níveis dos dracos</dt><dd>+${fmt(a.dl)}</dd></div><div><dt>Fusões</dt><dd>${fmt(a.fu||0)}</dd></div></dl>${btn('autoff','Parar treino','red wide')}`:`<p>Seus dracos lutam sozinhos, uma luta a cada 10 segundos, até você tocar em Parar.</p>${btn('auton','Começar treino','gold wide')}`)+`<p class="hint">Pode fechar o jogo: ao voltar, as lutas do tempo fora são somadas. Lutam sempre os três de nível mais baixo, para todos subirem.</p><p class="hint">Quem chega ao nível máximo cruza sozinho, ganha um gêmeo e se funde com ele: +1 estrela e +6 no limite, até 5 estrelas (nível 70). Nenhum outro draco seu é gasto.${S.dr.length<2?' Para isso, tenha pelo menos 2 dracos.':''}</p><div class="grid c3">${some([...S.dr].sort((x,y)=>x.lv-y.lv||(y.tx||0)-(x.tx||0)),d=>card(d,'open:draco:'+d.id,!Game.topo(d)?'':(d.st||0)>=5?'<em>no topo</em>':a&&S.dr.length>1?`<em>gêmeo ${dur((d.tw>0?d.tw:Game.twinN(d))*Game.TREINO)}</em>`:'<em>no limite</em>'))}</div>`]},
-    volta(){const r=lastTrain;return ['Enquanto você estava fora',`<div class="tier"><b>${fmt(r.n)} lutas</b><span>${fmt(r.w)} vitórias</span></div><dl class="stat"><div><dt>Conta</dt><dd>${r.l0} → ${r.l1}</dd></div><div><dt>Níveis dos dracos</dt><dd>+${fmt(r.dl)}</dd></div><div><dt>Fusões</dt><dd>${fmt(r.fu)}</dd></div></dl>${r.fus.length?`<h3>${r.fus.length===1?'Fundiu':'Fundiram'}</h3><div class="grid c3">${r.fus.map(i=>Game.dr(i)).filter(Boolean).slice(0,9).map(d=>card(d,'open:draco:'+d.id)).join('')}</div>`:''}${r.evo.length?`<h3>${r.evo.length===1?'Cresceu':'Cresceram'}</h3><div class="grid c3">${r.evo.map(i=>Game.dr(i)).filter(Boolean).slice(0,9).map(d=>card(d,'open:draco:'+d.id)).join('')}</div>`:''}${btn('close','Continuar treinando','gold wide')}${btn('autoff','Parar treino','red wide')}`]},
+    treino(){const a=S.auto,H=Game.tenho().size,al=a&&a.al,nm=i=>{const d=Game.dr(i);return d?esc(Game.dname(d)):'?'},liga=(k,t,x)=>`<div class="li"><div><b>${t}</b><small>${x}</small></div>${btn('autop:'+k,Game.opt(k)?'Ligado':'Desligado',Game.opt(k)?'gold':'')}</div>`;
+      return ['Treino automático',tabs('treino',WAR)+(a?`<div class="tier"><b>Treinando há ${dur(now()-a.from)}</b><span>${fmt(a.n)} lutas, ${fmt(a.w)} vitórias</span></div><dl class="stat"><div><dt>Conta</dt><dd>${a.l0} → ${S.lvl}</dd></div><div><dt>Níveis dos dracos</dt><dd>+${fmt(a.dl)}</dd></div><div><dt>Fusões</dt><dd>${fmt(a.fu||0)}</dd></div></dl>${btn('autoff','Parar treino','red wide')}`:`<p>Seus dracos lutam, cruzam e se fundem sozinhos, e a ilha melhora aos poucos, até você tocar em Parar.</p>${btn('auton','Começar treino','gold wide')}`)
+      +`<div class="list" style="margin-top:12px">${liga('alb','Completar a coleção',H>=SP.length?'Você tem todas as '+fmt(SP.length)+' espécies!':`${H} de ${SP.length} espécies. `+(!a||!Game.opt('alb')?'':al?(al.a?`Agora: ${nm(al.a)} + ${nm(al.b)}, nasce em ${dur(al.t*Game.TREINO)}.`:`Chega um ovo de ${SP[al.sp].n} em ${dur(al.t*Game.TREINO)}.`):'Esperando os dracos subirem de nível.'))}${liga('ilha','Melhorar a ilha',a&&a.ob?`${fmt(a.ob)} obras feitas${a.ult?'. Última: '+a.ult:''}.`:'Constrói, melhora e abre placas aos poucos. Não tira nada do lugar.')}</div><p class="hint">Pode fechar o jogo: ao voltar, o tempo fora é somado. Quem chega ao nível máximo ganha um gêmeo e se funde com ele, até 5 estrelas (nível 70).</p><div class="grid c3">${some([...S.dr].sort((x,y)=>x.lv-y.lv||(y.tx||0)-(x.tx||0)),d=>card(d,'open:draco:'+d.id,!Game.topo(d)?'':(d.st||0)>=5?'<em>no topo</em>':a&&S.dr.length>1?`<em>gêmeo ${dur((d.tw>0?d.tw:Game.twinN(d))*Game.TREINO)}</em>`:'<em>no limite</em>'))}</div>`]},
+    volta(){const r=lastTrain,C=(t,L)=>L.length?`<h3>${t}</h3><div class="grid c3">${L.join('')}</div>`:'',D=L=>L.map(i=>Game.dr(i)).filter(Boolean).slice(0,9).map(d=>card(d,'open:draco:'+d.id)),N=r.nv.slice(-9).map(i=>S.dr.find(d=>d.sp===i)).filter(Boolean).map(d=>card(d,'open:draco:'+d.id));
+      return ['Enquanto você estava fora',`<div class="tier"><b>${fmt(r.n)} lutas</b><span>${fmt(r.w)} vitórias</span></div><dl class="stat"><div><dt>Conta</dt><dd>${r.l0} → ${r.l1}</dd></div><div><dt>Níveis dos dracos</dt><dd>+${fmt(r.dl)}</dd></div><div><dt>Fusões</dt><dd>${fmt(r.fu)}</dd></div></dl>${C(r.nv.length===1?'1 espécie nova':fmt(r.nv.length)+' espécies novas',N)}${r.ob.length?`<h3>${r.ob.length===1?'1 obra na ilha':fmt(r.ob.length)+' obras na ilha'}</h3><p>${r.ob.slice(-6).join(', ')}${r.ob.length>6?' e mais':''}.</p>`:''}${C('Fundiram',D(r.fus))}${C('Cresceram',D(r.evo))}${btn('close','Continuar treinando','gold wide')}${btn('autoff','Parar treino','red wide')}`]},
     exped(){return ['Expedições',tabs('exped',WAR)+`<div class="list">${S.exped.map((e,i)=>{const d=Game.dr(e.dr),r=now()>=e.end;return `<div class="li ex">${dr(d.sp,Game.stage(d.lv))}<div><b>${esc(Game.dname(d))}</b><small>${EXPED[e.i].n}</small>${r?'':timer(e.end,e.start)}</div>${r?btn('endex:'+i,'Receber','gold'):''}</div>`}).join('')||'<p class="empty">Ninguém está viajando.</p>'}</div>${S.exped.length<3?`<h3>Mandar um draco</h3><div class="list">${EXPED.map((x,i)=>`<div class="li"><div><b>${x.n}</b><small>${dur(x.t*1000)}</small></div>${prize(x)}${btn('open:enviar:'+i,'Escolher')}</div>`).join('')}</div><p class="hint">Quem viaja não luta nem cruza até voltar. Nível alto traz mais.</p>`:''}`]},
     enviar(i){const L=S.dr.filter(d=>!Game.busy(d)&&!Game.mating(d)).sort((a,b)=>b.lv-a.lv);return [EXPED[i].n,L.length?`<div class="grid c3">${some(L,d=>card(d,'sendex:'+d.id+':'+i))}</div>`:'<p class="empty">Todos os dracos estão ocupados.</p>']},
     missoes(){const m=Game.mis();return ['Missões',`${m?`<div class="mis"><h3>${m.t}</h3><div class="bar"><i style="width:${m.n/m.of*100}%"></i><b>${m.n}/${m.of}</b></div><div class="row mid">${prize(m.p)}${m.ok?btn('mis','Receber','gold'):btn('open:'+m.go,'Ir')}</div></div>`:'<p class="empty">Você completou todas as missões.</p>'}<h3>Hoje</h3><div class="list">${Game.dailyList().map(d=>`<div class="li"><div><b>${d.t}</b><small>${d.n}/${d.of}</small></div>${prize(d.p)}${d.done?'<em>feito</em>':btn('daily:'+d.i,'Receber','gold',d.n<d.of)}</div>`).join('')}</div><h3>Presente diário</h3><div class="gift">${GIFT.map((p,i)=>{const got=S.gift.n%7||(S.gift.n&&S.gift.date===today()?7:0);return `<div class="${i<got?'got':i===got?'cur':''}"><small>Dia ${i+1}</small>${prize(p)}</div>`}).join('')}</div>${btn('gift',S.gift.date===today()?'Volte amanhã':'Abrir presente','gold wide',S.gift.date===today())}`]},
@@ -1154,9 +1210,9 @@ const UI=(()=>{const $=i=>document.getElementById(i),sh=$('sheet'),body=$('sbody
     const day=Game.dailyList().some(d=>!d.done&&d.n>=d.of)||S.gift.date!==today();$('b-missoes').classList.toggle('dot',!!m?.ok||day);$('b-aventura').classList.toggle('dot',S.exped.some(e=>now()>=e.end));$('b-fonte').classList.toggle('dot',Object.values(S.breeds).some(b=>now()>=b.end));$('b-dracos').classList.toggle('dot',S.dr.some(d=>d.lv<10&&S.food>=Game.feedCost(d)*3));$('all').hidden=!!World.mode||Object.values(S.cells).filter(c=>c.t==='nest'&&Game.stored(c)>=20).length<2}
   function tick(){let z=false;body.querySelectorAll('.time').forEach(b=>{const s=+b.dataset.s,e=+b.dataset.e;b.firstChild.style.width=clamp((now()-s)/(e-s)*100,0,100)+'%';b.lastChild.textContent=dur(e-now());if(now()>=e)z=true});if(z&&view)setTimeout(re,30)}
   // soma as lutas do treino; se passou mais de 2 minutos fora, mostra o resumo
-  function auto(){if(document.body.classList.contains('fight')||!document.getElementById('boot').hidden)return;const r=Game.train();if(!r)return;Store.save();
-    if(r.n>12){lastTrain=r;if(World.mode)unplace();return open('volta')}
-    if(r.l1>r.l0){Snd.play('level');toast(`Nível ${r.l1}!`)}else if(r.fus.length)toast(esc(Game.dname(Game.dr(r.fus[0])))+' se fundiu com o gêmeo!');else if(r.evo.length)toast(esc(Game.dname(Game.dr(r.evo[0])))+' cresceu!');if(view==='treino')re()}
+  function auto(){if(document.body.classList.contains('fight')||!document.getElementById('boot').hidden||World.mode)return;const r=Game.train();if(!r)return;if(r.ob.length)S.auto.ult=r.ob.at(-1);Store.save(true);
+    if(r.n>12){lastTrain=r;return open('volta')}
+    if(r.l1>r.l0){Snd.play('level');toast(`Nível ${r.l1}!`)}else if(r.nv.length)toast('Espécie nova: '+SP[r.nv[0]].n+'!');else if(r.ob.length)toast(r.ob[0]);else if(r.fus.length)toast(esc(Game.dname(Game.dr(r.fus[0])))+' se fundiu com o gêmeo!');else if(r.evo.length)toast(esc(Game.dname(Game.dr(r.evo[0])))+' cresceu!');if(view==='treino')re()}
   setInterval(()=>{if(S&&!document.hidden){tick();auto();hud()}},1000);
   const place=(txt,m)=>{close();World.setMode(m);$('hintt').textContent=txt;$('hintbar').hidden=false;hud()}, unplace=()=>{World.setMode(null);pend=null;$('hintbar').hidden=true;hud()};
   function tapCell(k){const c=S.cells[k];if(World.mode){if(!S.open.includes(k))return;if(World.mode.from){Game.move(World.mode.from,k);Snd.play('build');unplace();Store.save();return}
@@ -1188,6 +1244,7 @@ const UI=(()=>{const $=i=>document.getElementById(i),sh=$('sheet'),body=$('sbody
     newriv(){rivals=[];re()}, sendex(d,i){if(Game.sendEx(Game.dr(+d),+i)){Snd.play('build');open('exped')}else toast('Esse draco está ocupado')}, endex(i){const p=Game.endEx(S.exped[+i]);if(p){got(p);re()}},
     mis(){const p=Game.claimMis();if(p){got(p);re()}}, daily(i){const p=Game.claimDaily(+i);if(p){got(p);re()}}, gift(){const p=Game.gift();if(p){got(p);re()}}, quest(){const m=Game.mis();if(m?.ok)A.mis();else open(...m.go.split(':'))},
     async dono(){const t=$('donoin').value;if(!await Store.owner(t))return toast('Código errado');try{localStorage.setItem('dracasco_dono',t)}catch{}OWN=true;close();hud();toast('Conta do dono ativada')},
+    autop(k){S.autoOpt={...S.autoOpt,[k]:!Game.opt(k)};re()},
     auton(){Game.autoOn();Snd.play('build');open('treino')},
     autoff(){const r=Game.train(),a=S.auto;S.auto=null;if(a)toast('Treino parado: '+fmt(a.n)+(a.n===1?' luta':' lutas'));if(view==='treino')re();else if(view)close()},
     copycode(){const t=$('cod');t.focus();t.select();t.setSelectionRange(0,t.value.length);const ok=()=>toast('Código copiado');let r=false;try{r=document.execCommand('copy')}catch{}if(r)ok();else navigator.clipboard?.writeText(t.value).then(ok,()=>toast('Segure o texto e toque em Copiar'))},
